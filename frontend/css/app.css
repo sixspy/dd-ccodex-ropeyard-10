@@ -65,3 +65,20 @@ button.btn.warn { background: var(--warn); color: #2a1a05; }
 .tag.ok { background: #1f6b4f; }
 .tag.bad { background: #7a2f2f; }
 .tag.shadow { background: #6a4a1e; }
+/* ropeyard-10：锁定态用封存琥珀色 + 只读语义，禁止再用绿色 ok 制造「可改假绿」 */
+.tag.sealed { background: #7a5a1e; color: #ffe6c2; border: 1px solid #b08a3e; }
+.tag.open { background: #314a63; color: #cfe0f2; }
+.stamp { font-size: 0.72rem; color: var(--muted); margin-top: 3px; white-space: nowrap; }
+.hint { color: var(--muted); font-size: 0.82rem; line-height: 1.5; margin: 6px 0 10px; }
+tr.row-locked { background: rgba(122, 90, 30, 0.10); }
+tr.row-locked td { border-bottom-color: #5a4a2a; }
+.clause-lock { background: rgba(61, 187, 143, 0.10); }
+.clause-lock td:first-child { color: var(--accent); }
+.meta-input { min-width: 96px; padding: 4px 6px; }
+input:disabled, select:disabled, button.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  filter: saturate(0.6);
+}
+button.btn:disabled { background: #3a5470; color: #c6d4e4; font-weight: 600; }
+tr.audit-denied td { color: #ffb4b4; }

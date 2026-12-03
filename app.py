@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sqlite3
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -29,20 +30,25 @@ from backend import (
     yarn_svc,
 )
 from backend.db import bootstrap
-from backend.rules import RuleError
+from backend.rules import RuleError, handbook_sections
 
 ROOT = Path(__file__).resolve().parent
 FRONTEND = ROOT / "frontend"
 
 app = FastAPI(title="缆绳捻制台", version="1.0.0")
-_conn: sqlite3.Connection | None = None
+
+# ropeyard-10：SQLite 连接按工作线程隔离。FastAPI 同步端点跑在 anyio 线程池，
+# 旧版全局单连接被多线程共用，事务状态互相串扰（曾打出 cannot commit 与并发脏写）。
+# 每个线程一条连接 + busy_timeout，配合服务层 BEGIN IMMEDIATE 实现争用安全。
+_conn_local = threading.local()
 
 
 def conn() -> sqlite3.Connection:
-    global _conn
-    if _conn is None:
-        _conn = bootstrap()
-    return _conn
+    c = getattr(_conn_local, "conn", None)
+    if c is None:
+        c = bootstrap()
+        _conn_local.conn = c
+    return c
 
 
 @app.on_event("startup")
@@ -122,7 +128,11 @@ def api_dashboard(authorization: str | None = Header(None), x_token: str | None 
 @app.get("/api/reference")
 def api_reference(authorization: str | None = Header(None), x_token: str | None = Header(None)):
     _user(authorization, x_token)
-    return {"ok": True, "data": domain_ref.reference_pack()}
+    pack = domain_ref.reference_pack()
+    # 手册条款（含「配组锁定：锁定后禁止改纤维与纤度」）随参考包下发，
+    # 供手册页与总览对账，避免页面只渲染工艺表而漏载锁定口径。
+    pack["handbook"] = handbook_sections()
+    return {"ok": True, "data": pack}
 
 
 @app.get("/api/catalog/fibers")
@@ -582,11 +592,12 @@ def api_locks(authorization: str | None = Header(None), x_token: str | None = He
 def api_audit(
     entity: str = "",
     action: str = "",
+    limit: int = 100,
     authorization: str | None = Header(None),
     x_token: str | None = Header(None),
 ):
     _user(authorization, x_token)
-    return {"ok": True, "items": audit_svc.search(conn(), entity, action)}
+    return {"ok": True, "items": audit_svc.search(conn(), entity, action, limit=min(max(limit, 1), 2000))}
 
 
 @app.get("/api/schedule")

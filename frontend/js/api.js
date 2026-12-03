@@ -31,6 +31,10 @@ const RopeApi = (() => {
     dashboard: () => req("/api/dashboard"),
     yarnLots: () => req("/api/yarn/lots"),
     yarnCreate: (body) => req("/api/yarn/lots", { method: "POST", body: JSON.stringify(body) }),
+    // ropeyard-10：配组元数据（纤维/纤度/备注）正式 PATCH 写口；
+    // 后端对已锁定批在同一事务内拦截并返回 400，页面禁用只是同源镜像。
+    yarnPatch: (id, body) =>
+      req(`/api/yarn/lots/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
     yarnLock: (id) => req(`/api/yarn/lots/${id}/lock`, { method: "POST" }),
     spools: (lotId) => req("/api/yarn/spools" + (lotId ? `?lot_id=${lotId}` : "")),
     spoolAdd: (body) => req("/api/yarn/spools", { method: "POST", body: JSON.stringify(body) }),

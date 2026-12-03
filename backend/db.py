@@ -20,9 +20,11 @@ def db_path() -> Path:
 def connect(path: Path | None = None) -> sqlite3.Connection:
     p = path or db_path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(p), check_same_thread=False)
+    conn = sqlite3.connect(str(p), check_same_thread=False, timeout=15.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    # 并发争用（锁定翻转 vs 改纤）时给写锁足够等待，避免即刻 database is locked
+    conn.execute("PRAGMA busy_timeout = 10000")
     return conn
 
 
@@ -41,9 +43,21 @@ CREATE TABLE IF NOT EXISTS yarn_lots (
   fiber TEXT NOT NULL,
   denier REAL NOT NULL,
   locked INTEGER NOT NULL DEFAULT 0,
+  locked_at TEXT NOT NULL DEFAULT '',
   note TEXT DEFAULT '',
   created_at TEXT NOT NULL
 );
+
+-- ropeyard-10 甲路兜底：批档一旦锁定，正式纤维种类/纤度字段在数据库层即不可改写。
+-- 任何绕过服务的陈旧写 / 直连 SQL 改纤都会被 ABORT，语句失败且字段零脏增。
+CREATE TRIGGER IF NOT EXISTS trg_yarn_lots_locked_meta_guard
+BEFORE UPDATE OF fiber, denier ON yarn_lots
+FOR EACH ROW
+WHEN OLD.locked = 1
+ AND (NEW.fiber IS NOT OLD.fiber OR NEW.denier IS NOT OLD.denier)
+BEGIN
+  SELECT RAISE(ABORT, '配组已锁定：纤度与纤维种类只读，禁止改写正式元数据');
+END;
 
 CREATE TABLE IF NOT EXISTS yarn_spools (
   id INTEGER PRIMARY KEY,
@@ -201,6 +215,24 @@ CREATE TABLE IF NOT EXISTS shift_roster (
 
 def init_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
+    # 旧库迁移：yarn_lots 增补锁定戳列（CREATE TABLE IF NOT EXISTS 不会改既有表）
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(yarn_lots)").fetchall()]
+    if "locked_at" not in cols:
+        conn.execute(
+            "ALTER TABLE yarn_lots ADD COLUMN locked_at TEXT NOT NULL DEFAULT ''"
+        )
+    # 锁定戳对账回填：优先取审计中的 lock_lot 时间，缺则用建批时间
+    conn.execute(
+        """
+        UPDATE yarn_lots
+           SET locked_at = COALESCE(
+                 (SELECT a.at FROM audit_log a
+                   WHERE a.action = 'lock_lot' AND a.entity = yarn_lots.lot_code
+                   ORDER BY a.id DESC LIMIT 1),
+                 created_at)
+         WHERE locked = 1 AND COALESCE(locked_at, '') = ''
+        """
+    )
     conn.commit()
 
 
@@ -242,7 +274,7 @@ def seed_if_empty(conn: sqlite3.Connection, fixture: Path | None = None) -> None
     )
     _ins_many(
         conn,
-        "INSERT INTO yarn_lots(id,lot_code,fiber,denier,locked,note,created_at) VALUES(?,?,?,?,?,?,?)",
+        "INSERT INTO yarn_lots(id,lot_code,fiber,denier,locked,locked_at,note,created_at) VALUES(?,?,?,?,?,?,?,?)",
         [tuple(x) for x in data["yarn_lots"]],
     )
     _ins_many(

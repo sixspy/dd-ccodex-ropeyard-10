@@ -14,6 +14,18 @@ const ViewHandbook = {
   },
   template: `
   <div>
+    <div class="panel" v-if="ref && ref.handbook">
+      <h2>手册条款 · 锁定口径</h2>
+      <table>
+        <thead><tr><th>条目</th><th>规定</th></tr></thead>
+        <tbody>
+          <tr v-for="s in ref.handbook" :key="s.title" :class="{ 'clause-lock': s.title === '配组锁定' }">
+            <td><strong>{{ s.title }}</strong></td><td>{{ s.body }}</td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="hint">账实对照：纱锭配组页已锁定批的纤度/纤维控件禁用并显示锁定戳；后端对锁定后改纤在同一事务内拦截并写 lock_meta_denied 审计。</p>
+    </div>
     <div class="panel" v-if="ref">
       <h2>工艺步骤</h2>
       <table>
@@ -48,8 +60,7 @@ const ViewHandbook = {
         <thead><tr><th>班次</th><th>班组</th><th>机台</th><th>起</th><th>止</th></tr></thead>
         <tbody>
           <tr v-for="s in schedule.shifts" :key="s.id">
-            <td>{{ s.shift_code }}</td><td>{{ s.crew }}</td><td>{{ s.machine_code }}</td>
-            <td>{{ s.starts_at }}</td><td>{{ s.ends_at }}</td>
+            <td>{{ s.shift_code }}</td><td>{{ s.crew }}</td><td>{{ s.machine_code }}</td><td>{{ s.starts_at }}</td><td>{{ s.ends_at }}</td>
           </tr>
         </tbody>
       </table>
